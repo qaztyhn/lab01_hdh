@@ -16,6 +16,73 @@ struct item {
     int type;
 };
 
+void printUsage(void);
+int readNextEntry(int fd, char *path, int isDirOnly, char *name, int *type, int *failed);
+int printTree(char *path, char *prefix, int level, int maxDepth, int isDirOnly);
+int parseDepth(char *s);
+
+int main(int argc, char *argv[]) {
+    char *rootPath = "."; // default path when none is given
+    int maxDepth = NO_DEPTH_LIMIT; // default recursion depth limit
+    int isDirOnly = 0; // by default print both files and directories
+    int pathGiven = 0; // set when a path argument has been seen
+
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-d") == 0) {
+            // print directories only
+            isDirOnly = 1;
+        }
+        else if (strcmp(argv[i], "-L") == 0) {
+            i++;
+            if (i >= argc) {
+                // missing argument after -L
+                printUsage();
+            }
+
+            maxDepth = parseDepth(argv[i]);
+            if (maxDepth < 0) {
+                // the argument is not a valid non-negative number
+                printUsage();
+            }
+        }
+        else {
+            // a path argument: only one is allowed
+            if (pathGiven) {
+                printUsage();
+            }
+            rootPath = argv[i];
+            pathGiven = 1;
+        }
+    }
+
+    struct stat st;
+    if (stat(rootPath, &st) < 0) {
+        fprintf(2, "tree: cannot open %s\n", rootPath);
+        exit(1);
+    }
+
+    // check before printing, only a directory needs room for "/name" to be appended
+    if (st.type == T_DIR && strlen(rootPath) + 1 + DIRSIZ >= MAX_PATH) {
+        fprintf(2, "tree: path too long\n");
+        exit(1);
+    }
+
+    // print the root entry
+    printf("%s\n", rootPath);
+
+    int status = 0;
+    if (st.type == T_DIR) {
+        // continue only if the root is a directory; for a file just print its name
+        char path[MAX_PATH];
+        char prefix[MAX_PREFIX];
+        strcpy(path, rootPath);
+        prefix[0] = 0;
+        status = printTree(path, prefix, 1, maxDepth, isDirOnly);
+    }
+
+    exit(status);
+}
+
 void printUsage(void) {
     fprintf(2, "usage: tree [path] [-L depth] [-d]\n");
     exit(1);
@@ -179,66 +246,4 @@ int parseDepth(char *s) {
 
     // a number too large to store is treated as NO_DEPTH_LIMIT
     return overflow ? NO_DEPTH_LIMIT : value;
-}
-
-int main(int argc, char *argv[]) {
-    char *rootPath = "."; // default path when none is given
-    int maxDepth = NO_DEPTH_LIMIT; // default recursion depth limit
-    int isDirOnly = 0; // by default print both files and directories
-    int pathGiven = 0; // set when a path argument has been seen
-
-    for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-d") == 0) {
-            // print directories only
-            isDirOnly = 1;
-        }
-        else if (strcmp(argv[i], "-L") == 0) {
-            i++;
-            if (i >= argc) {
-                // missing argument after -L
-                printUsage();
-            }
-
-            maxDepth = parseDepth(argv[i]);
-            if (maxDepth < 0) {
-                // the argument is not a valid non-negative number
-                printUsage();
-            }
-        }
-        else {
-            // a path argument: only one is allowed
-            if (pathGiven) {
-                printUsage();
-            }
-            rootPath = argv[i];
-            pathGiven = 1;
-        }
-    }
-
-    struct stat st;
-    if (stat(rootPath, &st) < 0) {
-        fprintf(2, "tree: cannot open %s\n", rootPath);
-        exit(1);
-    }
-
-    // check before printing, only a directory needs room for "/name" to be appended
-    if (st.type == T_DIR && strlen(rootPath) + 1 + DIRSIZ >= MAX_PATH) {
-        fprintf(2, "tree: path too long\n");
-        exit(1);
-    }
-
-    // print the root entry
-    printf("%s\n", rootPath);
-
-    int status = 0;
-    if (st.type == T_DIR) {
-        // continue only if the root is a directory; for a file just print its name
-        char path[MAX_PATH];
-        char prefix[MAX_PREFIX];
-        strcpy(path, rootPath);
-        prefix[0] = 0;
-        status = printTree(path, prefix, 1, maxDepth, isDirOnly);
-    }
-
-    exit(status);
 }
