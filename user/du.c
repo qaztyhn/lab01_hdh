@@ -2,9 +2,69 @@
 #include "kernel/stat.h"
 #include "kernel/fs.h"
 #include "kernel/fcntl.h"
+#include "kernel/param.h"
 #include "user/user.h"
 
-#define MAX_PATH 512
+#define MAX_PATH MAXPATH // 128, same limit as the kernel
+
+void printUsage(void);
+void printSize(long size, char *path);
+long calculateSize(char *path, int isShowAll, int isPrinting, int *failed);
+
+int main(int argc, char *argv[]) {
+    char *rootPath = "."; // default path when none is given
+    int isShowAll = 0; // by default print directories only
+    int isSummary = 0; // by default print one line per directory
+    int pathGiven = 0; // set when a path argument has been seen
+
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-a") == 0) {
+            isShowAll = 1; // print files as well as directories
+        }
+        else if (strcmp(argv[i], "-s") == 0) {
+            isSummary = 1; // print only the total size of path
+        }
+        else if (argv[i][0] == '-') {
+            printUsage(); // unknown option
+        }
+        else {
+            // a path argument: only one is allowed
+            if (pathGiven) {
+                printUsage();
+            }
+            rootPath = argv[i];
+            pathGiven = 1;
+        }
+    }
+
+    struct stat st;
+    if (stat(rootPath, &st) < 0) {
+        fprintf(2, "du: cannot open %s\n", rootPath);
+        exit(1);
+    }
+
+    if (st.type != T_DIR) {
+        isShowAll = 1; // a file given as argument is always reported
+    }
+
+    if (st.type == T_DIR && strlen(rootPath) + 1 + DIRSIZ >= MAX_PATH) {
+        fprintf(2, "du: path too long\n");
+        exit(1);
+    }
+
+    // work on a private copy because calculateSize modifies the buffer
+    char path[MAX_PATH];
+    strcpy(path, rootPath);
+
+    // with -s nothing is printed while walking, only the final total
+    int failed = 0;
+    long totalSize = calculateSize(path, isShowAll, !isSummary, &failed);
+    if (isSummary) {
+        printSize(totalSize, path);
+    }
+
+    exit(failed);
+}
 
 void printUsage(void) {
     fprintf(2, "usage: du [path] [-a] [-s]\n");
@@ -16,10 +76,11 @@ void printSize(long size, char *path) {
 }
 
 // return the total size in bytes of path (a file or a whole directory tree)
-long calculateSize(char *path, int isShowAll, int isPrinting) {
+long calculateSize(char *path, int isShowAll, int isPrinting, int *failed) {
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
         fprintf(2, "du: cannot open %s\n", path);
+        *failed = 1;
         return 0;
     }
 
@@ -27,6 +88,7 @@ long calculateSize(char *path, int isShowAll, int isPrinting) {
     if (fstat(fd, &st) < 0) {
         fprintf(2, "du: cannot stat %s\n", path);
         close(fd);
+        *failed = 1;
         return 0;
     }
 
@@ -44,22 +106,37 @@ long calculateSize(char *path, int isShowAll, int isPrinting) {
     if (pathLength + 1 + DIRSIZ >= MAX_PATH) {
         fprintf(2, "du: path too long\n");
         close(fd);
+        *failed = 1;
         return 0;
     }
 
-    long totalSize = 0;
-    struct dirent entry;
-    char name[DIRSIZ + 1];
+    // read the whole directory into memory, then close the fd before recursing
+    int count = st.size / sizeof(struct dirent);
+    struct dirent *entries = malloc((count > 0 ? count : 1) * sizeof(struct dirent));
+    if (entries == 0) {
+        fprintf(2, "du: out of memory\n");
+        close(fd);
+        *failed = 1;
+        return 0;
+    }
+    int n = read(fd, entries, count * sizeof(struct dirent));
+    close(fd);
+    if (n != (int)(count * sizeof(struct dirent))) {
+        fprintf(2, "du: cannot read %s\n", path);
+        *failed = 1;
+        count = n > 0 ? n / sizeof(struct dirent) : 0; // use what was read
+    }
 
-    // entry has entry.inum and entry.name, 2 + 14 = 16 bytes in total
-    while (read(fd, &entry, sizeof(entry)) == sizeof(entry)) {
-        if (entry.inum == 0) {
+    long totalSize = 0;
+    char name[DIRSIZ + 1];
+    for (int i = 0; i < count; i++) {
+        if (entries[i].inum == 0) {
             // inum == 0 is an empty slot of a deleted entry, skip it
             continue;
         }
 
         // inum != 0: not an empty slot, copy the name into the name variable
-        memmove(name, entry.name, DIRSIZ);
+        memmove(name, entries[i].name, DIRSIZ);
         name[DIRSIZ] = 0;
         if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
             // skip the directory itself (.) and its parent (..) to avoid infinite recursion
@@ -69,11 +146,10 @@ long calculateSize(char *path, int isShowAll, int isPrinting) {
         // extend path with "/name", recurse, then restore path
         path[pathLength] = '/';
         strcpy(path + pathLength + 1, name);
-        totalSize += calculateSize(path, isShowAll, isPrinting);
+        totalSize += calculateSize(path, isShowAll, isPrinting, failed);
         path[pathLength] = 0;
     }
-
-    close(fd);
+    free(entries);
 
     // print the directory after its children, so the total is already known
     if (isPrinting) {
@@ -81,52 +157,4 @@ long calculateSize(char *path, int isShowAll, int isPrinting) {
     }
 
     return totalSize;
-}
-
-int main(int argc, char *argv[]) {
-    char *rootPath = "."; // default path when none is given
-    int isShowAll = 0; // by default print directories only
-    int isSummary = 0; // by default print one line per directory
-
-    for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-a") == 0) {
-            isShowAll = 1; // print files as well as directories
-        }
-        else if (strcmp(argv[i], "-s") == 0) {
-            isSummary = 1; // print only the total size of path
-        }
-        else if (argv[i][0] == '-') {
-            printUsage(); // unknown option
-        }
-        else {
-            rootPath = argv[i];
-        }
-    }
-
-    struct stat st;
-    if (stat(rootPath, &st) < 0) {
-        fprintf(2, "du: cannot open %s\n", rootPath);
-        exit(1);
-    }
-
-    if (st.type != T_DIR) {
-        isShowAll = 1; // a file given as argument is always reported
-    }
-
-    if (strlen(rootPath) + 1 + DIRSIZ >= MAX_PATH) {
-        fprintf(2, "du: path too long\n");
-        exit(1);
-    }
-
-    // work on a private copy because calculateSize modifies the buffer
-    char path[MAX_PATH];
-    strcpy(path, rootPath);
-
-    // with -s nothing is printed while walking, only the final total
-    long totalSize = calculateSize(path, isShowAll, !isSummary);
-    if (isSummary) {
-        printSize(totalSize, path);
-    }
-
-    exit(0);
 }
