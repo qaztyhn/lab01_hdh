@@ -2,10 +2,11 @@
 #include "kernel/stat.h"
 #include "kernel/fs.h"
 #include "kernel/fcntl.h"
+#include "kernel/param.h"
 #include "user/user.h"
 
-#define MAX_PATH 128
-#define MAX_PREFIX 128 // at most 6 bytes per level, depth is bounded by NOFILE
+#define MAX_PATH MAXPATH // 128 (same limit as kernel)
+#define MAX_PREFIX 128 // each level adds at most 6 bytes, so the depth is limited to about 20 levels
 #define BRANCH_LENGTH 6 // bytes of one indent unit "│   " (3-byte "│" + 3 spaces)
 #define NO_DEPTH_LIMIT 0x7fffffff // default depth limit is the largest int
 
@@ -46,11 +47,12 @@ int readNextEntry(int fd, char *path, int isDirOnly, char *name, int *type, int 
         path[pathLength] = '/';
         strcpy(path + pathLength + 1, name);
         int statResult = stat(path, &st);
+        if (statResult < 0) {
+            fprintf(2, "tree: cannot stat %s\n", path);
+        }
         path[pathLength] = 0; // restore path to its original value
 
         if (statResult < 0) {
-            // stat failed: report it and skip this entry
-            fprintf(2, "tree: cannot stat %s\n", name);
             *failed = 1;
             continue;
         }
@@ -97,7 +99,7 @@ int printTree(char *path, char *prefix, int level, int maxDepth, int isDirOnly) 
     }
 
     // the directory size gives an upper bound of the number of entries
-    struct stat dirStat; 
+    struct stat dirStat;
     if (fstat(fd, &dirStat) < 0) {
         fprintf(2, "tree: cannot stat %s\n", path);
         close(fd);
@@ -105,11 +107,13 @@ int printTree(char *path, char *prefix, int level, int maxDepth, int isDirOnly) 
     }
     int maxEntries = dirStat.size / sizeof(struct dirent);
 
+    // the entries are kept in memory (freed only after the subtree is printed)
+    // so that the fd can be closed before recursing
     // allocate at least one slot so that malloc is never called with 0
-    struct item *items = malloc ((maxEntries > 0 ? maxEntries : 1) * sizeof(struct item));
+    struct item *items = malloc((maxEntries > 0 ? maxEntries : 1) * sizeof(struct item));
     if (items == 0) {
-        fprintf(2, "tree: out of memory\n"); 
-        close(fd); 
+        fprintf(2, "tree: out of memory\n");
+        close(fd);
         return 1;
     }
 
@@ -126,8 +130,8 @@ int printTree(char *path, char *prefix, int level, int maxDepth, int isDirOnly) 
     for (int i = 0; i < count; i++) {
         int isLast = (i == count - 1); // the last entry of the array is the last one printed
         printf("%s%s%s\n", prefix, isLast ? "└── " : "├── ", items[i].name);
-        
-        if (items[i].type == T_DIR) {
+
+        if (items[i].type == T_DIR && level < maxDepth) {
             // extend path and prefix before the recursive call
             path[pathLength] = '/';
             strcpy(path + pathLength + 1, items[i].name);
@@ -150,14 +154,14 @@ int printTree(char *path, char *prefix, int level, int maxDepth, int isDirOnly) 
 
 // parse a non-negative decimal number
 // return -1 if the whole string is not a valid number
-int parseDepth(char* s) {
+int parseDepth(char *s) {
     if (*s == 0) {
         // an empty string is not a number
         return -1;
     }
 
-    int value = 0; 
-    int overflow = 0; 
+    int value = 0;
+    int overflow = 0;
     for (; *s; s++) {
         if (*s < '0' || *s > '9') {
             // any non-digit character makes the whole string invalid
@@ -165,7 +169,7 @@ int parseDepth(char* s) {
         }
         int digit = *s - '0';
         if (value > (NO_DEPTH_LIMIT - digit) / 10) {
-            // value * 10 + digit > NO_DEPTH_LIMIT 
+            // value * 10 + digit > NO_DEPTH_LIMIT
             overflow = 1;
         }
         else {
@@ -201,10 +205,6 @@ int main(int argc, char *argv[]) {
                 printUsage();
             }
         }
-        else if (argv[i][0] == '-') {
-            // starts with '-' but is neither -d nor -L: unknown option
-            printUsage();
-        }
         else {
             // a path argument: only one is allowed
             if (pathGiven) {
@@ -221,6 +221,12 @@ int main(int argc, char *argv[]) {
         exit(1);
     }
 
+    // check before printing, only a directory needs room for "/name" to be appended
+    if (st.type == T_DIR && strlen(rootPath) + 1 + DIRSIZ >= MAX_PATH) {
+        fprintf(2, "tree: path too long\n");
+        exit(1);
+    }
+
     // print the root entry
     printf("%s\n", rootPath);
 
@@ -229,10 +235,6 @@ int main(int argc, char *argv[]) {
         // continue only if the root is a directory; for a file just print its name
         char path[MAX_PATH];
         char prefix[MAX_PREFIX];
-        if (strlen(rootPath) + 1 + DIRSIZ >= MAX_PATH) {
-            fprintf(2, "tree: path too long\n");
-            exit(1);
-        }
         strcpy(path, rootPath);
         prefix[0] = 0;
         status = printTree(path, prefix, 1, maxDepth, isDirOnly);
