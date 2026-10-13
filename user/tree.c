@@ -55,15 +55,15 @@ int main(int argc, char *argv[]) {
         }
     }
 
-    struct stat st;
-    if (stat(rootPath, &st) < 0) {
-        fprintf(2, "tree: cannot open %s\n", rootPath);
-        exit(1);
-    }
-
     // the root path must fit in the path buffer
     if (strlen(rootPath) >= MAXPATH) {
         fprintf(2, "tree: path too long\n");
+        exit(1);
+    }
+    
+    struct stat st;
+    if (stat(rootPath, &st) < 0) {
+        fprintf(2, "tree: cannot open %s\n", rootPath);
         exit(1);
     }
 
