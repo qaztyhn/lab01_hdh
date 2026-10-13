@@ -5,7 +5,6 @@
 #include "kernel/param.h"
 #include "user/user.h"
 
-#define MAX_PATH MAXPATH // 128 (same limit as kernel)
 #define MAX_PREFIX 128 // each level adds at most 6 bytes, so the depth is limited to about 20 levels
 #define BRANCH_LENGTH 6 // bytes of one indent unit "│   " (3-byte "│" + 3 spaces)
 #define NO_DEPTH_LIMIT 0x7fffffff // default depth limit is the largest int
@@ -17,6 +16,7 @@ struct item {
 };
 
 void printUsage(void);
+int readFull(int fd, void *buf, int size);
 int readNextEntry(int fd, char *path, int isDirOnly, char *name, int *type, int *failed);
 int printTree(char *path, char *prefix, int level, int maxDepth, int isDirOnly);
 int parseDepth(char *s);
@@ -61,8 +61,8 @@ int main(int argc, char *argv[]) {
         exit(1);
     }
 
-    // check before printing, only a directory needs room for "/name" to be appended
-    if (st.type == T_DIR && strlen(rootPath) + 1 + DIRSIZ >= MAX_PATH) {
+    // the root path must fit in the path buffer
+    if (strlen(rootPath) >= MAXPATH) {
         fprintf(2, "tree: path too long\n");
         exit(1);
     }
@@ -73,7 +73,7 @@ int main(int argc, char *argv[]) {
     int status = 0;
     if (st.type == T_DIR) {
         // continue only if the root is a directory; for a file just print its name
-        char path[MAX_PATH];
+        char path[MAXPATH];
         char prefix[MAX_PREFIX];
         strcpy(path, rootPath);
         prefix[0] = 0;
@@ -88,6 +88,23 @@ void printUsage(void) {
     exit(1);
 }
 
+// read until size bytes are read or EOF is reached
+int readFull(int fd, void *buf, int size) {
+    int total = 0;
+    while (total < size) {
+        int n = read(fd, (char *)buf + total, size - total);
+        if (n < 0) {
+            return -1;
+        }
+        if (n == 0) {
+            // EOF
+            break;
+        }
+        total += n;
+    }
+    return total;
+}
+
 // find the next entry of the directory that should be printed
 int readNextEntry(int fd, char *path, int isDirOnly, char *name, int *type, int *failed) {
     struct dirent entry;
@@ -96,7 +113,7 @@ int readNextEntry(int fd, char *path, int isDirOnly, char *name, int *type, int 
 
     // entry has entry.inum and entry.name, 2 + 14 = 16 bytes in total
     int n;
-    while ((n = read(fd, &entry, sizeof(entry))) == sizeof(entry)) {
+    while ((n = readFull(fd, &entry, sizeof(entry))) == sizeof(entry)) {
         if (entry.inum == 0) {
             // inum == 0 is an empty slot of a deleted entry, skip it
             continue;
@@ -107,6 +124,13 @@ int readNextEntry(int fd, char *path, int isDirOnly, char *name, int *type, int 
         name[DIRSIZ] = 0; // add the terminating character
         if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
             // skip the directory itself (.) and its parent (..) to avoid infinite recursion
+            continue;
+        }
+
+        // check path length per entry
+        if (pathLength + 1 + strlen(name) >= MAXPATH) {
+            fprintf(2, "tree: path too long: %s/%s\n", path, name);
+            *failed = 1;
             continue;
         }
 
@@ -134,7 +158,7 @@ int readNextEntry(int fd, char *path, int isDirOnly, char *name, int *type, int 
     if (n != 0) {
         // n == 0: EOF
         // n < 0: read failed
-        // 0 < n < sizeof(entry): a truncated entry
+        // 0 < n < sizeof(entry): EOF in the middle of an entry
         fprintf(2, "tree: cannot read %s\n", path);
         *failed = 1;
     }
@@ -145,18 +169,12 @@ int readNextEntry(int fd, char *path, int isDirOnly, char *name, int *type, int 
 // return 1 if any error happened, 0 otherwise
 int printTree(char *path, char *prefix, int level, int maxDepth, int isDirOnly) {
     if (level > maxDepth) {
-        // deeper than the -L limit: stop, print nothing more
+        // only reachable with -L 0: print the root only
         return 0;
     }
 
     int pathLength = strlen(path);
     int prefixLength = strlen(prefix);
-
-    // check before writing so that the buffers cannot overflow
-    if (pathLength + 1 + DIRSIZ >= MAX_PATH || prefixLength + BRANCH_LENGTH >= MAX_PREFIX) {
-        fprintf(2, "tree: path too long\n");
-        return 1;
-    }
 
     // open the directory
     int fd = open(path, O_RDONLY);
@@ -199,6 +217,13 @@ int printTree(char *path, char *prefix, int level, int maxDepth, int isDirOnly) 
         printf("%s%s%s\n", prefix, isLast ? "└── " : "├── ", items[i].name);
 
         if (items[i].type == T_DIR && level < maxDepth) {
+            // the prefix grows by at most BRANCH_LENGTH bytes, plus the terminating character
+            if (prefixLength + BRANCH_LENGTH >= MAX_PREFIX) {
+                fprintf(2, "tree: too deep to list %s\n", items[i].name);
+                failed = 1;
+                continue;
+            }
+
             // extend path and prefix before the recursive call
             path[pathLength] = '/';
             strcpy(path + pathLength + 1, items[i].name);
