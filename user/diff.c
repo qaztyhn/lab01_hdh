@@ -1,11 +1,10 @@
 #include "kernel/types.h"
-#include "kernel/stat.h"
 #include "user/user.h"
 #include "kernel/fcntl.h"
 
 #define MAX_LINE 512        
 
-int readline(int fd, char *buf, int max){
+int readLine(int fd, char *buf, int max){
     int i = 0;
     char c;
     int n = 0;
@@ -37,7 +36,7 @@ int main(int argc, char *argv[]) {
     int quite = 0;
 
     if(argc < 3 || argc > 4){
-        fprintf(2, "Usage: diff [-q] file1 file2\n");
+        fprintf(2, "usage: diff [-q] file1 file2\n");
         exit(1);
     }
 
@@ -51,7 +50,7 @@ int main(int argc, char *argv[]) {
             file1 = argv[2];
             file2 = argv[3];
         } else {
-            fprintf(2, "Usage: diff [-q] file1 file2\n");
+            fprintf(2, "usage: diff [-q] file1 file2\n");
             exit(1);
         }
     }
@@ -64,8 +63,9 @@ int main(int argc, char *argv[]) {
         exit(1);
     }
     if(fd2 < 0){
+        close(fd1);
         fprintf(2, "diff: cannot open %s\n", file2);
-        exit(1);
+        exit(2);
     }
 
     char line1[MAX_LINE];
@@ -74,8 +74,8 @@ int main(int argc, char *argv[]) {
     int line_num = 1;
 
     while(1){
-        int r1 = readline(fd1, line1, sizeof(line1));
-        int r2 = readline(fd2, line2, sizeof(line2));
+        int r1 = readLine(fd1, line1, sizeof(line1));
+        int r2 = readLine(fd2, line2, sizeof(line2));
 
         if (r1 < 0 && r2 < 0){
             break;
