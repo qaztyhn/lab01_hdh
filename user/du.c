@@ -33,6 +33,11 @@ int main(int argc, char *argv[]) {
         }
     }
 
+    if (strlen(rootPath) >= MAXPATH) {
+        fprintf(2, "du: path too long\n");
+        exit(1);
+    }
+    
     struct stat st;
     if (stat(rootPath, &st) < 0) {
         fprintf(2, "du: cannot open %s\n", rootPath);
@@ -41,11 +46,6 @@ int main(int argc, char *argv[]) {
 
     if (st.type != T_DIR) {
         isShowAll = 1; // a file given as argument is always reported
-    }
-
-    if (strlen(rootPath) >= MAXPATH) {
-        fprintf(2, "du: path too long\n");
-        exit(1);
     }
 
     // work on a private copy because calculateSize modifies the buffer
