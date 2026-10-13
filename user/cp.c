@@ -27,16 +27,23 @@ int main(int argc, char* argv[]) {
         exit(1);
     }
 
-    int n, w;
+    int bytesRead, bytesWrite;
     char buf[BUFFER_SIZE];
-    while((n = read(src_fd, buf, sizeof(buf))) > 0){
-        w = write(dst_fd, buf, n);
-        if(w != n){
+    while((bytesRead = read(src_fd, buf, sizeof(buf))) > 0){
+        bytesWrite = write(dst_fd, buf, bytesRead);
+        if(bytesWrite != bytesRead){
             fprintf(2, "cp: write error\n");
             close(src_fd);
             close(dst_fd);
             exit(1);
         }
+    }
+
+    if (bytesRead < 0) {
+        fprintf(2, "cp: read error\n");
+        close(src_fd);
+        close(dst_fd);
+        exit(1);
     }
 
     close(src_fd);
