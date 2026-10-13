@@ -5,10 +5,9 @@
 #include "kernel/param.h"
 #include "user/user.h"
 
-#define MAX_PATH MAXPATH // 128, same limit as the kernel
-
 void printUsage(void);
 void printSize(long size, char *path);
+int readFull(int fd, void *buf, int size);
 long calculateSize(char *path, int isShowAll, int isPrinting, int *failed);
 
 int main(int argc, char *argv[]) {
@@ -47,13 +46,13 @@ int main(int argc, char *argv[]) {
         isShowAll = 1; // a file given as argument is always reported
     }
 
-    if (st.type == T_DIR && strlen(rootPath) + 1 + DIRSIZ >= MAX_PATH) {
+    if (st.type == T_DIR && strlen(rootPath) + 1 + DIRSIZ >= MAXPATH) {
         fprintf(2, "du: path too long\n");
         exit(1);
     }
 
     // work on a private copy because calculateSize modifies the buffer
-    char path[MAX_PATH];
+    char path[MAXPATH];
     strcpy(path, rootPath);
 
     // with -s nothing is printed while walking, only the final total
@@ -73,6 +72,23 @@ void printUsage(void) {
 
 void printSize(long size, char *path) {
     printf("%d\t%s\n", (int)size, path);
+}
+
+// read until size bytes are read or EOF is reached
+int readFull(int fd, void *buf, int size) {
+    int total = 0;
+    while (total < size) {
+        int n = read(fd, (char *)buf + total, size - total);
+        if (n < 0) {
+            return -1;
+        }
+        if (n == 0) {
+            // EOF
+            break;
+        }
+        total += n;
+    }
+    return total;
 }
 
 // return the total size in bytes of path (a file or a whole directory tree)
@@ -103,7 +119,7 @@ long calculateSize(char *path, int isShowAll, int isPrinting, int *failed) {
 
     // check before writing so that the buffers cannot overflow
     int pathLength = strlen(path);
-    if (pathLength + 1 + DIRSIZ >= MAX_PATH) {
+    if (pathLength + 1 + DIRSIZ >= MAXPATH) {
         fprintf(2, "du: path too long\n");
         close(fd);
         *failed = 1;
@@ -119,9 +135,11 @@ long calculateSize(char *path, int isShowAll, int isPrinting, int *failed) {
         *failed = 1;
         return 0;
     }
-    int n = read(fd, entries, count * sizeof(struct dirent));
+    int n = readFull(fd, entries, count * sizeof(struct dirent));
     close(fd);
     if (n != (int)(count * sizeof(struct dirent))) {
+        // n < 0: read failed
+        // 0 <= n < expected: EOF came earlier than the directory size says
         fprintf(2, "du: cannot read %s\n", path);
         *failed = 1;
         count = n > 0 ? n / sizeof(struct dirent) : 0; // use what was read
