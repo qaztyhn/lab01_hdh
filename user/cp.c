@@ -13,13 +13,20 @@ int main(int argc, char* argv[]) {
     }
 
     char *src_file_name = argv[1];
+    char *dst_file_name = argv[2];
+
+    int isIdentical = strcmp(src_file_name, dst_file_name);
+    if(isIdentical == 0){
+        fprintf(2, "cp: cannot copy file to itself\n");
+        exit(1);
+    }
+
     int src_fd = open(src_file_name, O_RDONLY);
     if(src_fd < 0){
         fprintf(2, "cp: cannot open %s\n", src_file_name);
         exit(1);
     }
 
-    char *dst_file_name = argv[2];
     int dst_fd = open(dst_file_name, O_CREATE | O_WRONLY | O_TRUNC);
     if(dst_fd < 0){
         fprintf(2, "cp: cannot open %s\n", dst_file_name);
