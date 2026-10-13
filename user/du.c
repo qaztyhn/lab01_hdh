@@ -23,9 +23,6 @@ int main(int argc, char *argv[]) {
         else if (strcmp(argv[i], "-s") == 0) {
             isSummary = 1; // print only the total size of path
         }
-        else if (argv[i][0] == '-') {
-            printUsage(); // unknown option
-        }
         else {
             // a path argument: only one is allowed
             if (pathGiven) {
@@ -46,7 +43,7 @@ int main(int argc, char *argv[]) {
         isShowAll = 1; // a file given as argument is always reported
     }
 
-    if (st.type == T_DIR && strlen(rootPath) + 1 + DIRSIZ >= MAXPATH) {
+    if (strlen(rootPath) >= MAXPATH) {
         fprintf(2, "du: path too long\n");
         exit(1);
     }
@@ -117,15 +114,6 @@ long calculateSize(char *path, int isShowAll, int isPrinting, int *failed) {
         return (long)st.size;
     }
 
-    // check before writing so that the buffers cannot overflow
-    int pathLength = strlen(path);
-    if (pathLength + 1 + DIRSIZ >= MAXPATH) {
-        fprintf(2, "du: path too long\n");
-        close(fd);
-        *failed = 1;
-        return 0;
-    }
-
     // read the whole directory into memory, then close the fd before recursing
     int count = st.size / sizeof(struct dirent);
     struct dirent *entries = malloc((count > 0 ? count : 1) * sizeof(struct dirent));
@@ -145,6 +133,7 @@ long calculateSize(char *path, int isShowAll, int isPrinting, int *failed) {
         count = n > 0 ? n / sizeof(struct dirent) : 0; // use what was read
     }
 
+    int pathLength = strlen(path);
     long totalSize = 0;
     char name[DIRSIZ + 1];
     for (int i = 0; i < count; i++) {
@@ -158,6 +147,12 @@ long calculateSize(char *path, int isShowAll, int isPrinting, int *failed) {
         name[DIRSIZ] = 0;
         if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
             // skip the directory itself (.) and its parent (..) to avoid infinite recursion
+            continue;
+        }
+
+        if (pathLength + 1 + strlen(name) >= MAXPATH) {
+            fprintf(2, "du: path too long: %s/%s\n", path, name);
+            *failed = 1;
             continue;
         }
 
