@@ -42,8 +42,7 @@ int main(void) {
         char received_char;
 
         // Wait for one byte from the parent through ping_pipe
-        int bytes_received =
-            read(ping_read_fd, &received_char, sizeof(received_char));
+        int bytes_received = read(ping_read_fd, &received_char, sizeof(received_char));
 
         if (bytes_received != sizeof(received_char)) {
             fprintf(2, "pingpong: cannot receive ping\n");
@@ -53,20 +52,20 @@ int main(void) {
         int child_pid = getpid();
         printf("%d: received ping\n", child_pid);
 
-        // The child no longer needs the ping pipe
+        // Close the ping pipe after receiving the byte
         close(ping_read_fd);
 
-        // Send the received byte back to the parent through pong_pipe
-        int bytes_sent =
-            write(pong_write_fd, &received_char, sizeof(received_char));
+        // Send the received byte back to the parent
+        int bytes_sent = write(pong_write_fd, &received_char, sizeof(received_char));
 
         if (bytes_sent != sizeof(received_char)) {
             fprintf(2, "pingpong: cannot send pong\n");
             exit(1);
         }
 
-        // Close the output pipe after sending the response
+        // Close the pong pipe after sending the response
         close(pong_write_fd);
+
         exit(0);
 
     } else {
@@ -77,22 +76,20 @@ int main(void) {
         char sent_char = 'A';
 
         // Send one byte to the child through ping_pipe
-        int bytes_sent =
-            write(ping_write_fd, &sent_char, sizeof(sent_char));
+        int bytes_sent = write(ping_write_fd, &sent_char, sizeof(sent_char));
 
         if (bytes_sent != sizeof(sent_char)) {
             fprintf(2, "pingpong: cannot send ping\n");
             exit(1);
         }
 
-        // Close the ping write end after sending the byte
+        // Close the ping pipe after sending the byte
         close(ping_write_fd);
 
         char received_char;
 
         // Wait for the response from the child through pong_pipe
-        int bytes_received =
-            read(pong_read_fd, &received_char, sizeof(received_char));
+        int bytes_received = read(pong_read_fd, &received_char, sizeof(received_char));
 
         if (bytes_received != sizeof(received_char)) {
             fprintf(2, "pingpong: cannot receive pong\n");
@@ -102,9 +99,23 @@ int main(void) {
         int parent_pid = getpid();
         printf("%d: received pong\n", parent_pid);
 
-        // Close the remaining pipe and wait for the child to exit
+        // Close the remaining pipe
         close(pong_read_fd);
-        wait(0);
+
+        // Wait for the child and check its exit status
+        int status;
+        int child_pid = wait(&status);
+
+        if (child_pid == -1) {
+            fprintf(2, "pingpong: cannot wait for child process\n");
+            exit(1);
+        }
+
+        if (status != 0) {
+            fprintf(2, "pingpong: child process failed\n");
+            exit(1);
+        }
+
         exit(0);
     }
 }
