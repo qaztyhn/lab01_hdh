@@ -194,6 +194,7 @@ UPROGS=\
 	$U/_grind\
 	$U/_wc\
 	$U/_zombie\
+	$U/_diff\
 	$U/_cp\
 	$U/_du\
 	$U/_tree\
