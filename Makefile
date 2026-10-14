@@ -195,8 +195,6 @@ UPROGS=\
 	$U/_wc\
 	$U/_zombie\
 	$U/_tree\
-	$U/_tree-chau\
-
 
 
 ifeq ($(LAB),syscall)

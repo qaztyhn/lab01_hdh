@@ -5,8 +5,7 @@
 #include "kernel/param.h"
 #include "user/user.h"
 
-#define MAX_PREFIX 128 // each level adds at most 6 bytes, so the depth is limited to about 20 levels
-#define BRANCH_LENGTH 6 // bytes of one indent unit "│   " (3-byte "│" + 3 spaces)
+#define MAX_LEVEL (MAXPATH / 2) // a level need as least 2 chars ("/x") in a path
 #define NO_DEPTH_LIMIT 0x7fffffff // default depth limit is the largest int
 
 // one printable entry of a directory, kept in memory so the fd can be closed early
@@ -18,7 +17,7 @@ struct item {
 void printUsage(void);
 int readFull(int fd, void *buf, int size);
 int readNextEntry(int fd, char *path, int isDirOnly, char *name, int *type, int *failed);
-int printTree(char *path, char *prefix, int level, int maxDepth, int isDirOnly);
+int printTree(char *path, char *isLast, int level, int maxDepth, int isDirOnly);
 int parseDepth(char *s);
 
 int main(int argc, char *argv[]) {
@@ -74,10 +73,10 @@ int main(int argc, char *argv[]) {
     if (st.type == T_DIR) {
         // continue only if the root is a directory; for a file just print its name
         char path[MAXPATH];
-        char prefix[MAX_PREFIX];
+        // isLast[j] is 1 if the ancestor at level j + 1 is the last entry
+        char isLast[MAX_LEVEL];
         strcpy(path, rootPath);
-        prefix[0] = 0;
-        status = printTree(path, prefix, 1, maxDepth, isDirOnly);
+        status = printTree(path, isLast, 1, maxDepth, isDirOnly);
     }
 
     exit(status);
@@ -167,14 +166,13 @@ int readNextEntry(int fd, char *path, int isDirOnly, char *name, int *type, int 
 
 // print the whole content of a directory
 // return 1 if any error happened, 0 otherwise
-int printTree(char *path, char *prefix, int level, int maxDepth, int isDirOnly) {
+int printTree(char *path, char *isLast, int level, int maxDepth, int isDirOnly) {
     if (level > maxDepth) {
         // only reachable with -L 0: print the root only
         return 0;
     }
 
     int pathLength = strlen(path);
-    int prefixLength = strlen(prefix);
 
     // open the directory
     int fd = open(path, O_RDONLY);
@@ -213,30 +211,36 @@ int printTree(char *path, char *prefix, int level, int maxDepth, int isDirOnly) 
     close(fd);
 
     for (int i = 0; i < count; i++) {
-        int isLast = (i == count - 1); // the last entry of the array is the last one printed
-        printf("%s%s%s\n", prefix, isLast ? "└── " : "├── ", items[i].name);
+        int isLastEntry = (i == count - 1); // the last entry of the array is the last one printed
+        
+        // print the branch of every ancestor
+        for (int j = 0; j < level - 1; j++) {
+            printf("%s", isLast[j] ? "    " : "│   ");
+        }
+        printf("%s%s\n", isLastEntry ? "└── " : "├── ", items[i].name);
 
         if (items[i].type == T_DIR && level < maxDepth) {
-            // the prefix grows by at most BRANCH_LENGTH bytes, plus the terminating character
-            if (prefixLength + BRANCH_LENGTH >= MAX_PREFIX) {
+            // isLast[level - 1] must be a valid index
+            if (level > MAX_LEVEL) {
                 fprintf(2, "tree: too deep to list %s\n", items[i].name);
                 failed = 1;
                 continue;
             }
 
-            // extend path and prefix before the recursive call
+            // record this entry before recursing, so the children can draw their branches
+            isLast[level - 1] = isLastEntry;
+
+            // extend path before the recursive call
             path[pathLength] = '/';
             strcpy(path + pathLength + 1, items[i].name);
-            strcpy(prefix + prefixLength, isLast ? "    " : "│   ");
 
             // recursive call
-            if (printTree(path, prefix, level + 1, maxDepth, isDirOnly)) {
+            if (printTree(path, isLast, level + 1, maxDepth, isDirOnly)) {
                 failed = 1;
             }
 
-            // restore both so the remaining entries of this directory are printed correctly
+            // restore so the remaining entries of this directory are printed correctly
             path[pathLength] = 0;
-            prefix[prefixLength] = 0;
         }
     }
 
