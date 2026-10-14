@@ -195,6 +195,9 @@ UPROGS=\
 	$U/_wc\
 	$U/_zombie\
 	$U/_du\
+	$U/_pingpong\
+	$U/_primes\
+
 
 
 
