@@ -5,10 +5,9 @@
 
 #define MAX_LINE 512
 
-// Thêm tham số truncated để báo dòng bị cắt
 // read one line from fd into buf, without the trailing '\n'
-// return: số ký tự đã lưu (>= 0), -1 nếu EOF, -2 nếu lỗi read
-// *truncated = 1 nếu dòng dài hơn max - 1 ký tự
+// return: number of stored characters (>= 0), -1 on EOF, -2 on read error
+// *truncated is set to 1 if the line is longer than max - 1 characters
 int readLine(int fd, char *buf, int max, int *truncated) {
     char c;
     int i = 0;
@@ -17,7 +16,7 @@ int readLine(int fd, char *buf, int max, int *truncated) {
 
     *truncated = 0;
 
-    // Lưu kết quả read vào n để phân biệt EOF (0) và lỗi (<0)
+    // keep read()'s result in n to tell EOF (0) apart from an error (< 0)
     while ((n = read(fd, &c, 1)) == 1) {
         got = 1;
         if (c == '\n') {
@@ -26,14 +25,14 @@ int readLine(int fd, char *buf, int max, int *truncated) {
         if (i < max - 1) {
             buf[i++] = c;
         } else {
-            *truncated = 1; // phần còn lại của dòng bị bỏ -> phải báo
+            *truncated = 1; // the rest of the line is dropped, so report it
         }
     }
 
     buf[i] = 0; // null-terminate the line
 
     if (n < 0) {
-        return -2; // lỗi đọc file
+        return -2; // read error
     }
     if (!got) {
         return -1; // EOF: nothing was read
@@ -83,16 +82,29 @@ int main(int argc, char *argv[]) {
         nline1 = readLine(fd1, line1, MAX_LINE, &trunc1);
         nline2 = readLine(fd2, line2, MAX_LINE, &trunc2);
 
-        if (nline1 == -2 || nline2 == -2) {
-            fprintf(2, "diff: read error at line %d\n", line);
+        if (nline1 == -2) {
+            fprintf(2, "diff: %s: read error at line %d\n", file[0], line);
+            close(fd1);
+            close(fd2);
+            exit(2);
+        }
+        if (nline2 == -2) {
+            fprintf(2, "diff: %s: read error at line %d\n", file[1], line);
             close(fd1);
             close(fd2);
             exit(2);
         }
 
-        // Dòng quá dài -> báo lỗi, không so sánh sai
-        if (trunc1 || trunc2) {
-            fprintf(2, "diff: line %d too long (max %d chars)\n",
+        // line too long -> report an error instead of comparing wrongly
+        if (trunc1) {
+            fprintf(2, "diff: %s: line %d too long (max %d chars)\n", file[0],
+                    line, MAX_LINE - 1);
+            close(fd1);
+            close(fd2);
+            exit(2);
+        }
+        if (trunc2) {
+            fprintf(2, "diff: %s: line %d too long (max %d chars)\n", file[1],
                     line, MAX_LINE - 1);
             close(fd1);
             close(fd2);
@@ -122,4 +134,5 @@ int main(int argc, char *argv[]) {
     close(fd1);
     close(fd2);
     exit(differ);
+    
 }
