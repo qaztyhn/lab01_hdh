@@ -75,20 +75,16 @@ int main(void) {
 }
 
 void filter(int read_fd) {
-    // Each process handles one filtering stage
     while (1) {
         int prime;
+        int n = read(read_fd, &prime, sizeof(prime));
 
-        // The first number received is the next prime
-        int bytes_read = read(read_fd, &prime, sizeof(prime));
-
-        if (bytes_read == 0) {
-            // No more numbers to process
+        if (n == 0) {
             close(read_fd);
-            break;
+            return;
         }
 
-        if (bytes_read != sizeof(prime)) {
+        if (n != sizeof(prime)) {
             fprintf(2, "primes: cannot receive first number\n");
             close(read_fd);
             exit(1);
@@ -96,7 +92,30 @@ void filter(int read_fd) {
 
         printf("prime %d\n", prime);
 
-        // Create a pipe to forward numbers to the next filter
+        // Find the first number that needs forwarding.
+        int number;
+
+        while (1) {
+            n = read(read_fd, &number, sizeof(number));
+
+            if (n == 0) {
+                // Nothing to forward: no child is needed.
+                close(read_fd);
+                return;
+            }
+
+            if (n != sizeof(number)) {
+                fprintf(2, "primes: cannot receive number\n");
+                close(read_fd);
+                exit(1);
+            }
+
+            if (number % prime != 0) {
+                break;
+            }
+        }
+
+        // There is a number to forward, so create the next stage.
         int next_pipe[2];
 
         if (pipe(next_pipe) == -1) {
@@ -105,56 +124,54 @@ void filter(int read_fd) {
             exit(1);
         }
 
-        // Fork a child to handle the next filtering stage
         int child = fork();
 
         if (child == -1) {
             fprintf(2, "primes: cannot create child process\n");
-
             close(read_fd);
             close(next_pipe[0]);
             close(next_pipe[1]);
             exit(1);
+        }
 
-        } else if (child == 0) {
-            // Child keeps only the read end of the next pipe
+        if (child == 0) {
             close(read_fd);
             close(next_pipe[1]);
 
-            // Continue filtering with the new input pipe
-            // instead of making a recursive function call
             read_fd = next_pipe[0];
+
+            // Continue the OUTER loop to read the child's prime.
             continue;
         }
 
-        // Parent keeps the old input and new output pipe
-        int failed = 0;
-
         close(next_pipe[0]);
 
-        // Read and filter all remaining numbers
-        while (1) {
-            int number;
-            int bytes_received =
-                read(read_fd, &number, sizeof(number));
+        int failed = 0;
 
-            if (bytes_received == 0) {
-                // All numbers from the previous stage have been read
+        // Forward the first number already found above.
+        if (write(next_pipe[1], &number, sizeof(number))
+                != sizeof(number)) {
+            fprintf(2, "primes: cannot send filtered number\n");
+            failed = 1;
+        }
+
+        // Filter and forward the remaining numbers to the SAME child.
+        while (!failed) {
+            n = read(read_fd, &number, sizeof(number));
+
+            if (n == 0) {
                 break;
             }
 
-            if (bytes_received != sizeof(number)) {
+            if (n != sizeof(number)) {
                 fprintf(2, "primes: cannot receive number\n");
                 failed = 1;
                 break;
             }
 
-            // Forward numbers not divisible by this prime
             if (number % prime != 0) {
-                int bytes_sent =
-                    write(next_pipe[1], &number, sizeof(number));
-
-                if (bytes_sent != sizeof(number)) {
+                if (write(next_pipe[1], &number, sizeof(number))
+                        != sizeof(number)) {
                     fprintf(2, "primes: cannot send filtered number\n");
                     failed = 1;
                     break;
@@ -162,15 +179,11 @@ void filter(int read_fd) {
             }
         }
 
-        // Close both pipe ends even if filtering failed
         close(read_fd);
         close(next_pipe[1]);
 
-        // Wait for the next filtering stage even if an error occurred
         int status;
-        int child_pid = wait(&status);
-
-        if (child_pid == -1) {
+        if (wait(&status) == -1) {
             fprintf(2, "primes: cannot wait for child process\n");
             failed = 1;
         } else if (status != 0) {
@@ -181,7 +194,6 @@ void filter(int read_fd) {
             exit(1);
         }
 
-        // Parent has completed its filtering stage
-        break;
+        return;
     }
 }
