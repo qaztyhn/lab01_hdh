@@ -60,7 +60,7 @@ int main(int argc, char *argv[]) {
     // 1 = files differ
     // 2 = error
     if (nfile != 2) {
-        fprintf(2, "usage: diff [-q] file1 file2\n");
+        fprintf(2, "usage: diff file1 file2 [-q]\n");
         exit(2);
     }
 
@@ -72,6 +72,34 @@ int main(int argc, char *argv[]) {
     if ((fd2 = open(file[1], O_RDONLY)) < 0) {
         fprintf(2, "diff: cannot open %s\n", file[1]);
         close(fd1);
+        exit(2);
+    }
+
+    // reject non-regular files
+    struct stat st1, st2;
+    if (fstat(fd1, &st1) < 0) {
+        fprintf(2, "diff: cannot stat %s\n", file[0]);
+        close(fd1);
+        close(fd2);
+        exit(2);
+    }
+    if (st1.type != T_FILE) {
+        fprintf(2, "diff: %s is not a regular file\n", file[0]);
+        close(fd1);
+        close(fd2);
+        exit(2);
+    }
+
+    if (fstat(fd2, &st2) < 0) {
+        fprintf(2, "diff: cannot stat %s\n", file[1]);
+        close(fd1);
+        close(fd2);
+        exit(2);
+    }
+    if (st2.type != T_FILE) {
+        fprintf(2, "diff: %s is not a regular file\n", file[1]);
+        close(fd1);
+        close(fd2);
         exit(2);
     }
 
@@ -115,7 +143,7 @@ int main(int argc, char *argv[]) {
             // both files ended
             break;
         }
-        if (nline1 >= 0 && nline2 >= 0 && strcmp(line1, line2) == 0) {
+        if (nline1 >= 0 && nline1 == nline2 && memcmp(line1, line2, nline1) == 0) {
             // identical lines
             continue;
         }
