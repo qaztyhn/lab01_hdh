@@ -5,7 +5,7 @@
 #include "kernel/param.h"
 #include "user/user.h"
 
-#define MAX_LEVEL (MAXPATH / 2) // a level need as least 2 chars ("/x") in a path
+#define MAX_LEVEL (MAXPATH / 2) // a level needs at least 2 chars ("/x") in a path
 #define NO_DEPTH_LIMIT 0x7fffffff // default depth limit is the largest int
 
 // one printable entry of a directory, kept in memory so the fd can be closed early
