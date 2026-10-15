@@ -162,5 +162,4 @@ int main(int argc, char *argv[]) {
     close(fd1);
     close(fd2);
     exit(differ);
-    
 }
