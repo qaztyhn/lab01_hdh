@@ -20,29 +20,40 @@ int main(int argc, char* argv[]) {
         exit(1);
     }
 
-    // reject directory as source
+    // reject non-regular file (directory, device) as source
     struct stat src_st;
     if (fstat(src_fd, &src_st) < 0) {
         fprintf(2, "cp: cannot stat %s\n", src_file_name);
         close(src_fd);
         exit(1);
     }
-    if (src_st.type == T_DIR) {
-        fprintf(2, "cp: %s is a directory\n", src_file_name);
+    if (src_st.type != T_FILE) {
+        fprintf(2, "cp: %s is not a regular file\n", src_file_name);
         close(src_fd);
         exit(1);
     }
 
-    // reject copying a file onto itself
+    // if dst exists: reject non-regular file, reject copying a file onto itself
     int chk_fd = open(dst_file_name, O_RDONLY);
     if (chk_fd >= 0) {
         struct stat dst_st;
-        if (fstat(chk_fd, &dst_st) == 0 &&
-            dst_st.dev == src_st.dev && dst_st.ino == src_st.ino) {
-        fprintf(2, "cp: cannot copy file to itself\n");
-        close(chk_fd);
-        close(src_fd);
-        exit(1);
+        if (fstat(chk_fd, &dst_st) < 0) {
+            fprintf(2, "cp: cannot stat %s\n", dst_file_name);
+            close(chk_fd);
+            close(src_fd);
+            exit(1);
+        }
+        if (dst_st.type != T_FILE) {
+            fprintf(2, "cp: %s is not a regular file\n", dst_file_name);
+            close(chk_fd);
+            close(src_fd);
+            exit(1);
+        }
+        if (dst_st.dev == src_st.dev && dst_st.ino == src_st.ino) {
+            fprintf(2, "cp: cannot copy file to itself\n");
+            close(chk_fd);
+            close(src_fd);
+            exit(1);
         }
         close(chk_fd);
     }
