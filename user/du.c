@@ -67,8 +67,8 @@ void print_usage(void) {
     exit(1);
 }
 
-void print_size(long size, char *path) {
-    printf("%d\t%s\n", (int)size, path);
+void printSize(long size, char *path) {
+    printf("%ld\t%s\n", size, path);
 }
 
 // read until size bytes are read or EOF is reached
