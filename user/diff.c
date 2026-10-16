@@ -8,7 +8,7 @@
 // read one line from fd into buf, without the trailing '\n'
 // return: number of stored characters (>= 0), -1 on EOF, -2 on read error
 // *truncated is set to 1 if the line is longer than max - 1 characters
-int readLine(int fd, char *buf, int max, int *truncated) {
+int read_line(int fd, char *buf, int max, int *truncated) {
     char c;
     int i = 0;
     int got = 0;
@@ -42,16 +42,16 @@ int readLine(int fd, char *buf, int max, int *truncated) {
 
 int main(int argc, char *argv[]) {
     char *file[2];
-    int nfile = 0, isQuiet = 0, differ = 0;
+    int n_file = 0, is_quiet = 0, differ = 0;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-q") == 0) {
-            isQuiet = 1;
+            is_quiet = 1;
         }
         else {
-            if (nfile < 2) {
-                file[nfile] = argv[i];
+            if (n_file < 2) {
+                file[n_file] = argv[i];
             }
-            nfile++; // keep counting to detect extra arguments
+            n_file++; // keep counting to detect extra arguments
         }
     }
 
@@ -59,7 +59,7 @@ int main(int argc, char *argv[]) {
     // 0 = files are identical
     // 1 = files differ
     // 2 = error
-    if (nfile != 2) {
+    if (n_file != 2) {
         fprintf(2, "usage: diff file1 file2 [-q]\n");
         exit(2);
     }
@@ -104,19 +104,19 @@ int main(int argc, char *argv[]) {
     }
 
     char line1[MAX_LINE], line2[MAX_LINE];
-    int nline1, nline2;
+    int n_line1, n_line2;
     int trunc1, trunc2;
     for (int line = 1; ; line++) {
-        nline1 = readLine(fd1, line1, MAX_LINE, &trunc1);
-        nline2 = readLine(fd2, line2, MAX_LINE, &trunc2);
+        n_line1 = read_line(fd1, line1, MAX_LINE, &trunc1);
+        n_line2 = read_line(fd2, line2, MAX_LINE, &trunc2);
 
-        if (nline1 == -2) {
+        if (n_line1 == -2) {
             fprintf(2, "diff: %s: read error at line %d\n", file[0], line);
             close(fd1);
             close(fd2);
             exit(2);
         }
-        if (nline2 == -2) {
+        if (n_line2 == -2) {
             fprintf(2, "diff: %s: read error at line %d\n", file[1], line);
             close(fd1);
             close(fd2);
@@ -139,24 +139,24 @@ int main(int argc, char *argv[]) {
             exit(2);
         }
 
-        if (nline1 < 0 && nline2 < 0) {
+        if (n_line1 < 0 && n_line2 < 0) {
             // both files ended
             break;
         }
-        if (nline1 >= 0 && nline1 == nline2 && memcmp(line1, line2, nline1) == 0) {
+        if (n_line1 >= 0 && n_line1 == n_line2 && memcmp(line1, line2, n_line1) == 0) {
             // identical lines
             continue;
         }
         differ = 1;
-        if (isQuiet) {
+        if (is_quiet) {
             // -q: stop at the first difference
             printf("diff: files differ\n");
             break;
         }
 
         // a file that has already ended is shown as EOF
-        printf("%s:%d: < %s\n", file[0], line, nline1 < 0 ? "EOF" : line1);
-        printf("%s:%d: > %s\n", file[1], line, nline2 < 0 ? "EOF" : line2);
+        printf("%s:%d: < %s\n", file[0], line, n_line1 < 0 ? "EOF" : line1);
+        printf("%s:%d: > %s\n", file[1], line, n_line2 < 0 ? "EOF" : line2);
     }
 
     close(fd1);
