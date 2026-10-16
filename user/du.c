@@ -67,7 +67,7 @@ void print_usage(void) {
     exit(1);
 }
 
-void printSize(long size, char *path) {
+void print_size(long size, char *path) {
     printf("%ld\t%s\n", size, path);
 }
 
