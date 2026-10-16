@@ -5,74 +5,74 @@
 #include "kernel/param.h"
 #include "user/user.h"
 
-void printUsage(void);
-void printSize(long size, char *path);
-int readFull(int fd, void *buf, int size);
-long calculateSize(char *path, int isShowAll, int isPrinting, int *failed);
+void print_usage(void);
+void print_size(long size, char *path);
+int read_full(int fd, void *buf, int size);
+long calculate_size(char *path, int is_show_all, int is_printing, int *failed);
 
 int main(int argc, char *argv[]) {
-    char *rootPath = "."; // default path when none is given
-    int isShowAll = 0; // by default print directories only
-    int isSummary = 0; // by default print one line per directory
-    int pathGiven = 0; // set when a path argument has been seen
+    char *root_path = "."; // default path when none is given
+    int is_show_all = 0; // by default print directories only
+    int is_summary = 0; // by default print one line per directory
+    int path_given = 0; // set when a path argument has been seen
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-a") == 0) {
-            isShowAll = 1; // print files as well as directories
+            is_show_all = 1; // print files as well as directories
         }
         else if (strcmp(argv[i], "-s") == 0) {
-            isSummary = 1; // print only the total size of path
+            is_summary = 1; // print only the total size of path
         }
         else {
             // a path argument: only one is allowed
-            if (pathGiven) {
-                printUsage();
+            if (path_given) {
+                print_usage();
             }
-            rootPath = argv[i];
-            pathGiven = 1;
+            root_path = argv[i];
+            path_given = 1;
         }
     }
 
-    if (strlen(rootPath) >= MAXPATH) {
+    if (strlen(root_path) >= MAXPATH) {
         fprintf(2, "du: path too long\n");
         exit(1);
     }
-    
+
     struct stat st;
-    if (stat(rootPath, &st) < 0) {
-        fprintf(2, "du: cannot open %s\n", rootPath);
+    if (stat(root_path, &st) < 0) {
+        fprintf(2, "du: cannot open %s\n", root_path);
         exit(1);
     }
 
     if (st.type != T_DIR) {
-        isShowAll = 1; // a file given as argument is always reported
+        is_show_all = 1; // a file given as argument is always reported
     }
 
-    // work on a private copy because calculateSize modifies the buffer
+    // work on a private copy because calculate_size modifies the buffer
     char path[MAXPATH];
-    strcpy(path, rootPath);
+    strcpy(path, root_path);
 
     // with -s nothing is printed while walking, only the final total
     int failed = 0;
-    long totalSize = calculateSize(path, isShowAll, !isSummary, &failed);
-    if (isSummary) {
-        printSize(totalSize, path);
+    long total_size = calculate_size(path, is_show_all, !is_summary, &failed);
+    if (is_summary) {
+        print_size(total_size, path);
     }
 
     exit(failed);
 }
 
-void printUsage(void) {
+void print_usage(void) {
     fprintf(2, "usage: du [path] [-a] [-s]\n");
     exit(1);
 }
 
-void printSize(long size, char *path) {
+void print_size(long size, char *path) {
     printf("%d\t%s\n", (int)size, path);
 }
 
 // read until size bytes are read or EOF is reached
-int readFull(int fd, void *buf, int size) {
+int read_full(int fd, void *buf, int size) {
     int total = 0;
     while (total < size) {
         int n = read(fd, (char *)buf + total, size - total);
@@ -89,7 +89,7 @@ int readFull(int fd, void *buf, int size) {
 }
 
 // return the total size in bytes of path (a file or a whole directory tree)
-long calculateSize(char *path, int isShowAll, int isPrinting, int *failed) {
+long calculate_size(char *path, int is_show_all, int is_printing, int *failed) {
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
         fprintf(2, "du: cannot open %s\n", path);
@@ -108,8 +108,8 @@ long calculateSize(char *path, int isShowAll, int isPrinting, int *failed) {
     if (st.type != T_DIR) {
         // a file or a device: its size is simply st.size
         close(fd);
-        if (isPrinting && isShowAll) {
-            printSize((long)st.size, path);
+        if (is_printing && is_show_all) {
+            print_size((long)st.size, path);
         }
         return (long)st.size;
     }
@@ -123,7 +123,7 @@ long calculateSize(char *path, int isShowAll, int isPrinting, int *failed) {
         *failed = 1;
         return 0;
     }
-    int n = readFull(fd, entries, count * sizeof(struct dirent));
+    int n = read_full(fd, entries, count * sizeof(struct dirent));
     close(fd);
     if (n != (int)(count * sizeof(struct dirent))) {
         // n < 0: read failed
@@ -133,8 +133,8 @@ long calculateSize(char *path, int isShowAll, int isPrinting, int *failed) {
         count = n > 0 ? n / sizeof(struct dirent) : 0; // use what was read
     }
 
-    int pathLength = strlen(path);
-    long totalSize = 0;
+    int path_length = strlen(path);
+    long total_size = 0;
     char name[DIRSIZ + 1];
     for (int i = 0; i < count; i++) {
         if (entries[i].inum == 0) {
@@ -150,24 +150,24 @@ long calculateSize(char *path, int isShowAll, int isPrinting, int *failed) {
             continue;
         }
 
-        if (pathLength + 1 + strlen(name) >= MAXPATH) {
+        if (path_length + 1 + strlen(name) >= MAXPATH) {
             fprintf(2, "du: path too long: %s/%s\n", path, name);
             *failed = 1;
             continue;
         }
 
         // extend path with "/name", recurse, then restore path
-        path[pathLength] = '/';
-        strcpy(path + pathLength + 1, name);
-        totalSize += calculateSize(path, isShowAll, isPrinting, failed);
-        path[pathLength] = 0;
+        path[path_length] = '/';
+        strcpy(path + path_length + 1, name);
+        total_size += calculate_size(path, is_show_all, is_printing, failed);
+        path[path_length] = 0;
     }
     free(entries);
 
     // print the directory after its children, so the total is already known
-    if (isPrinting) {
-        printSize(totalSize, path);
+    if (is_printing) {
+        print_size(total_size, path);
     }
 
-    return totalSize;
+    return total_size;
 }
