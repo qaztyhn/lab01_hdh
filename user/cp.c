@@ -5,7 +5,7 @@
 
 #define BUFFER_SIZE 512
 
-int main(int argc, char* argv[]) {
+int main(int argc, char *argv[]) {
     if (argc != 3) {
         fprintf(2, "usage: cp src dst\n");
         exit(1);
@@ -65,11 +65,11 @@ int main(int argc, char* argv[]) {
         exit(1);
     }
 
-    int bytesRead, bytesWrite;
+    int bytes_read, bytes_write;
     char buf[BUFFER_SIZE];
-    while ((bytesRead = read(src_fd, buf, sizeof(buf))) > 0) {
-        bytesWrite = write(dst_fd, buf, bytesRead);
-        if (bytesWrite != bytesRead) {
+    while ((bytes_read = read(src_fd, buf, sizeof(buf))) > 0) {
+        bytes_write = write(dst_fd, buf, bytes_read);
+        if (bytes_write != bytes_read) {
             fprintf(2, "cp: write error\n");
             close(src_fd);
             close(dst_fd);
@@ -77,7 +77,7 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    if (bytesRead < 0) {
+    if (bytes_read < 0) {
         fprintf(2, "cp: read error\n");
         close(src_fd);
         close(dst_fd);
@@ -88,4 +88,3 @@ int main(int argc, char* argv[]) {
     close(dst_fd);
     exit(0);
 }
-
